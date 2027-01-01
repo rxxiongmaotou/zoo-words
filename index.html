@@ -203,7 +203,7 @@ body[data-theme="newsstand"]{background-image:url("data:image/svg+xml,%3Csvg%20x
   <div class="theme-picker"><button class="theme-btn" id="themeBtn" aria-label="切换主题" aria-expanded="false" aria-controls="themePanel">🎨 主题：海边夏日 ▾</button><div class="theme-panel" id="themePanel" hidden><div class="theme-grid" id="themeGrid"></div></div></div>
 </header>
 <main id="app"></main>
-<footer>动物园每日故事 · 雅思词汇本 v2.5<br>进度与词汇本只存在你的浏览器本地</footer>
+<footer>动物园每日故事 · 雅思词汇本 v2.6<br>进度与词汇本只存在你的浏览器本地</footer>
 </div>
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="false"></div>
@@ -371,6 +371,24 @@ function dueWords(){
  for(var w in state.wordbook){var e=state.wordbook[w];if(!e.mastered&&e.nextReview&&e.nextReview<=t)out.push(w);}
  return out.sort();
 }
+/* v2.6 每日复习上限：当天从到期词里随机抽最多 40 个固定成今日计划，
+   重进不重抽、做完不追加；没抽到的到期词原样留着，之后的复习里慢慢来，不丢失。 */
+var DAILY_REVIEW_CAP=40;
+function dailyReviewPlan(){
+ var t=todayStr(),p=state.dailyReview;
+ if(!p||p.date!==t||!Array.isArray(p.words)){
+  p={date:t,words:shuffle(dueWords()).slice(0,DAILY_REVIEW_CAP),done:[]};
+  state.dailyReview=p;save();
+ }
+ if(!Array.isArray(p.done))p.done=[];
+ p.words=p.words.filter(function(w){return state.wordbook[w];});
+ p.done=p.done.filter(function(w){return p.words.indexOf(w)>=0;});
+ return p;
+}
+function dailyReviewProgress(){
+ var p=dailyReviewPlan();
+ return {done:p.done.length,total:p.words.length,left:p.words.filter(function(w){return p.done.indexOf(w)<0;})};
+}
 function checkin(){
  var t=todayStr();
  if(state.checkins.indexOf(t)<0){state.checkins.push(t);save();}
@@ -443,7 +461,7 @@ function greeting(){
  return {m:"owl",t:"夜深了。读完这一篇就去睡觉，小鸮盯着你呢，不许熬夜。"};
 }
 function renderHome(){
- var g=greeting(),s=todayStory(),due=dueWords().length;
+ var g=greeting(),s=todayStory(),due=dueWords().length,rp=dailyReviewProgress();
  var readN=Object.keys(state.read).length,bookN=Object.keys(state.wordbook).length;
  var todayDone=state.checkins.indexOf(todayStr())>=0;
  var readToday=state.read[s.id]===todayStr(),gramToday=state.grammarDone[s.id]===todayStr(),spellToday=spellState().dailyDone===todayStr();
@@ -452,14 +470,15 @@ function renderHome(){
  +'<div class="stats"><div class="stat"><div class="num">'+streak()+'</div><div class="lab">连续打卡（天）</div></div>'
  +'<div class="stat"><div class="num">'+readN+'/'+STORY_META.length+'</div><div class="lab">已读故事</div></div>'
  +'<div class="stat"><div class="num">'+bookN+'</div><div class="lab">雅思词汇本</div></div>'
- +'<div class="stat"><div class="num">'+due+'</div><div class="lab">今日待复习</div></div></div>'
+ +'<div class="stat"><div class="num">'+rp.done+'/'+rp.total+'</div><div class="lab">今日复习（上限40）</div></div></div>'
  +'<div class="card"><div class="row" style="justify-content:space-between"><span class="tag">今日故事</span><span class="tag gold">'+esc(s.topic)+' · 雅思 '+esc(s.level)+'</span></div>'
  +'<h2 style="margin-top:10px">'+esc(s.title)+'</h2><div class="muted">《'+esc(s.cn)+'》 · 主角：'+MEMBERS[s.member].emoji+' '+MEMBERS[s.member].name+' · 生词 '+s.vocab.length+' 个 · 语法 '+s.grammar.map(function(x){return x.point;}).join("、")+'</div>'
  +'<p class="muted" style="margin:10px 0">'+esc(s.paras[0].slice(0,110))+'…</p>'
  +'<div class="muted" style="margin:10px 0">今日打卡：'+(readToday?'✅':'⬜')+' 背生词读故事 '+(gramToday?'✅':'⬜')+' 语法 '+(spellToday?'✅':'⬜')+' 拼写 '+(todayDone?'✅':'⬜')+' 打卡</div>'
  +(todayDone?'<div class="done-mark">✅ 今日已打卡，太棒啦！</div><div style="height:10px"></div>':'')
  +'<div class="row"><button class="btn" id="startToday">'+(todayDone?"再读一遍":"开始今日打卡")+'</button>'
- +(due?'<button class="btn ghost" id="goReview">复习 '+due+' 个到期词</button>':'')+'</div></div>'
+ +(rp.left.length?'<button class="btn ghost" id="goReview">复习今日 '+rp.left.length+' 个词（'+rp.done+'/'+rp.total+'）</button>':(rp.total?'<span class="done-mark">✅ 今日复习 '+rp.done+'/'+rp.total+' 做完啦</span>':''))+'</div>'
+ +(due>rp.total?'<p class="muted" style="margin-top:8px">今天随机抽了 '+rp.total+' 个慢慢复习，其余到期词不会丢，之后的复习里再慢慢来 🦉</p>':'')+'</div>'
  +'<div class="entry-grid">'
  +'<button class="entry" id="entryStories">📖 故事库<small>140 篇故事，动物们陪读陪聊</small></button>'
  +'<button class="entry" id="entryWords">📚 雅思词汇本<small>复习到期词，间隔重复</small></button>'
@@ -897,7 +916,7 @@ function renderWordbook(){
  if(wbSort==="alpha")list.sort();
  else if(wbSort==="time")list.sort(function(a,b){return state.wordbook[b].added<state.wordbook[a].added?-1:1;});
  else if(wbSort==="mastery")list.sort(function(a,b){return (state.wordbook[a].mastery||0)-(state.wordbook[b].mastery||0)||(a<b?-1:1);});
- var due=dueWords().length;
+ var due=dueWords().length,rp=dailyReviewProgress();
  var html='<div class="card"><div class="row" style="justify-content:space-between"><h2>📚 雅思词汇本</h2><span class="tag">'+words.length+' 个词</span></div>'
  +'<p class="muted">已收录 '+words.length+' 个词 · 140 篇故事共 1400 个核心词次，慢慢收集就好。默认按字母 A-Z 排序，点单词听发音。</p>'
  +'<div style="height:10px"></div><input type="search" id="wbSearch" placeholder="🔍 搜索单词或中文释义" value="'+esc(wbQuery)+'">'
@@ -908,7 +927,7 @@ function renderWordbook(){
  +'<select id="wbTopicSel"><option value="">全部话题</option>'
  +Object.keys(topics).sort().map(function(t){return '<option value="'+esc(t)+'"'+(wbTopic===t?" selected":"")+'>'+esc(t)+'</option>';}).join("")
  +'</select>'
- +'<div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px"><button class="btn ghost" id="wbSpell">✍️ 去拼写练习</button><button class="btn" id="wbReview">🎯 开始复习'+(due?"（"+due+" 个到期）":"")+'</button></div></div>'
+ +'<div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px"><button class="btn ghost" id="wbSpell">✍️ 去拼写练习</button><button class="btn" id="wbReview">🎯 '+(rp.left.length?"开始今日复习（"+rp.done+"/"+rp.total+"，上限40）":(rp.total?"今日复习做完啦（"+rp.done+"/"+rp.total+"）":"开始复习"))+'</button></div></div>'
  +'<div class="card">';
  if(!list.length)html+='<p class="muted" style="text-align:center;padding:18px 0">词汇本还是空的 🦝<br>读故事时点不认识的单词，把它们收进来吧。</p>';
  list.slice(0,wbShown).forEach(function(w){
@@ -954,10 +973,10 @@ function renderWordbook(){
 /* ---------- 复习 ---------- */
 var review=null;
 function startReview(){
- var due=dueWords();
- var pool=due.length?due:Object.keys(state.wordbook).filter(function(w){return !state.wordbook[w].mastered;});
- if(!pool.length){toast("词汇本是空的，先去读一篇故事收词吧 🦝");view="wordbook";render();return;}
- review={queue:shuffle(pool).slice(0,15),i:0,flipped:false,mode:"flip",score:0,total:0};
+ var rp=dailyReviewProgress();
+ if(!rp.total){toast(Object.keys(state.wordbook).length?"今天没有到期要复习的词，安心读故事吧 🦉":"词汇本是空的，先去读一篇故事收词吧 🦝");view="wordbook";render();return;}
+ if(!rp.left.length){toast("今日复习 "+rp.done+"/"+rp.total+" 已经做完啦，其余到期词之后的复习里慢慢来 🦉");return;}
+ review={queue:rp.left.slice(),i:0,flipped:false,mode:"flip",score:0,total:0,base:rp.done,planTotal:rp.total};
  view="review";render();window.scrollTo(0,0);
 }
 function reviewAnswer(word,right){
@@ -967,12 +986,13 @@ function reviewAnswer(word,right){
  else{e.mastery=Math.max(0,(e.mastery||0)-1);}
  if(e.mastery>=5){e.mastered=true;}
  e.nextReview=addDays(todayStr(),gaps[Math.min(e.mastery,4)]);
+ var p=dailyReviewPlan();if(p.words.indexOf(word)>=0&&p.done.indexOf(word)<0)p.done.push(word);
  save();checkAchievements();
 }
 function renderReview(){
  if(!review||review.i>=review.queue.length){
   $("app").innerHTML='<div class="card" style="text-align:center"><div style="width:90px;margin:0 auto">'+animalSVG("otter")+'</div>'
-  +'<h2>复习完成 🎉</h2><p class="muted">海獭：答对的词会隔更久再出现，答错的明天见。间隔重复就是这样悄悄起作用的。</p>'
+  +'<h2>今日复习完成 🎉</h2><p class="muted">海獭：今天的 '+(review?review.planTotal:0)+' 个词做完啦。没抽到的到期词不会丢，之后的复习里慢慢来。答对的词会隔更久再出现，答错的明天见。</p>'
   +'<div class="row" style="justify-content:center;margin-top:16px"><button class="btn" id="rvHome">回首页</button><button class="btn ghost" id="rvBook">看词汇本</button></div></div>';
   $("rvHome").onclick=function(){view="home";render();};
   $("rvBook").onclick=function(){view="wordbook";render();};
@@ -980,8 +1000,8 @@ function renderReview(){
  }
  var w=review.queue[review.i],e=state.wordbook[w];
  if(review.mode==="flip"){
-  $("app").innerHTML='<div class="card"><div class="row" style="justify-content:space-between"><h3>🎯 复习翻卡 '+(review.i+1)+' / '+review.queue.length+'</h3><span class="tag">熟练度 '+(e.mastery||0)+'/5</span></div>'
-  +'<div class="progress"><i style="width:'+Math.round(review.i/review.queue.length*100)+'%"></i></div>'
+  $("app").innerHTML='<div class="card"><div class="row" style="justify-content:space-between"><h3>🎯 今日复习 '+(review.base+review.i+1)+' / '+review.planTotal+'</h3><span class="tag">熟练度 '+(e.mastery||0)+'/5</span></div>'
+  +'<div class="progress"><i style="width:'+Math.round((review.base+review.i)/review.planTotal*100)+'%"></i></div>'
   +'<div class="flip-wrap"><div class="flip'+(review.flipped?" flipped":"")+'" id="rvFlip">'
   +'<div class="side"><div class="word-big">'+esc(w)+'</div><div class="phon">'+esc(e.phonetic||"")+' '+esc(e.pos||"")+'</div>'
   +'<button class="speak" id="rvSpeak">🔊</button><div class="muted">先想一想意思，再点卡片翻面</div></div>'
@@ -1009,8 +1029,8 @@ function renderReview(){
   review.current={word:w,useSyn:useSyn,opts:opts,answer:opts.indexOf(correct)};
  }
  var cur=review.current;
- $("app").innerHTML='<div class="card"><div class="row" style="justify-content:space-between"><h3>🎯 复习四选一 '+(review.i+1)+' / '+review.queue.length+'</h3><span class="tag">'+(cur.useSyn?"同义替换题":"释义题")+'</span></div>'
- +'<div class="progress"><i style="width:'+Math.round(review.i/review.queue.length*100)+'%"></i></div>'
+ $("app").innerHTML='<div class="card"><div class="row" style="justify-content:space-between"><h3>🎯 今日复习四选一 '+(review.base+review.i+1)+' / '+review.planTotal+'</h3><span class="tag">'+(cur.useSyn?"同义替换题":"释义题")+'</span></div>'
+ +'<div class="progress"><i style="width:'+Math.round((review.base+review.i)/review.planTotal*100)+'%"></i></div>'
  +'<p style="text-align:center;margin:14px 0"><span class="word-big" style="font-size:30px">'+esc(w)+'</span> <button class="speak" id="rvSpeak2" style="width:44px;height:44px;font-size:18px">🔊</button></p>'
  +'<p class="muted" style="text-align:center;margin-bottom:12px">'+(cur.useSyn?"哪个是它的同义替换？":"这个词是什么意思？")+'</p>'
  +cur.opts.map(function(o,i){return '<button class="opt" data-i="'+i+'">'+esc(o)+'</button>';}).join("")
@@ -1546,12 +1566,12 @@ function readSpellPool(){var seen={},out=[];for(var i=0;i<STORY_META.length;i++)
 function dueSpellEntries(exclude){var s=spellState(),t=todayStr(),byWord={};readSpellPool().forEach(function(e){byWord[e.word]=e;});var words=Object.keys(s.items).filter(function(w){return s.items[w].queued&&(!s.items[w].next||s.items[w].next<=t)&&!(exclude&&exclude[w]);});var missing=words.filter(function(w){return !byWord[w];});if(missing.length){spellPool().forEach(function(e){if(!byWord[e.word])byWord[e.word]=e;});}return words.filter(function(w){return byWord[w];}).map(function(w){var e=Object.assign({},byWord[w]);e.src="复习到期";return e;});}
 function startDailySpell(){var st=flow.story;var today=st.vocab.filter(function(v){return v[0].indexOf(" ")<0;}).map(function(v){return vocabEntry(v,"今日故事读前词");});var excl={};today.forEach(function(e){excl[e.word]=1;});var due=dueSpellEntries(excl).slice(0,5);spellSession={mode:"daily",queue:shuffle(today).concat(due),i:0,score:0,answers:[],checked:false,deadline:0};flow.step="spell";renderFlow();window.scrollTo(0,0);}
 function renderSpelling(){
- var s=spellState(),c=spellCounts(),readPool=readSpellPool();
+ var s=spellState(),c=spellCounts(),readPool=readSpellPool(),srp=spellReviewPlan();
  $("app").innerHTML='<div class="card"><h2>✍️ 单词拼写</h2><p class="muted">日常拼写只从你读过的文章的读前词里出题（已读词池 '+readPool.length+' 词），再加上到期复习词；没读过的文章的词不会混进来。20 词限时测试是全词池挑战（含未读文章词）。看中文和例句挖空拼出来，也可以点喇叭听音。拼错自动进错词本；拼对也可以加入复习队列。</p>'
  +(s.dailyDone===todayStr()?'<div class="done-mark">✅ 今日打卡拼写已完成</div>':'<p class="muted">今日打卡拼写还没做：从首页「开始今日打卡」走完流程，或先读一篇故事再来练习。</p>')
- +'<div class="stats"><div class="stat"><div class="num">'+s.attempts+'</div><div class="lab">已拼次数</div></div><div class="stat"><div class="num">'+(s.attempts?Math.round(s.correct/s.attempts*100):0)+'%</div><div class="lab">正确率</div></div><div class="stat"><div class="num">'+c.wrong+'</div><div class="lab">错词本</div></div><div class="stat"><div class="num">'+c.due+'</div><div class="lab">今日待复习</div></div></div>'
+ +'<div class="stats"><div class="stat"><div class="num">'+s.attempts+'</div><div class="lab">已拼次数</div></div><div class="stat"><div class="num">'+(s.attempts?Math.round(s.correct/s.attempts*100):0)+'%</div><div class="lab">正确率</div></div><div class="stat"><div class="num">'+c.wrong+'</div><div class="lab">错词本</div></div><div class="stat"><div class="num">'+srp.done.length+'/'+srp.words.length+'</div><div class="lab">今日拼写复习（上限40）</div></div></div>'
  +'<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" id="spPractice">开始拼写练习（10 词 · 已读+复习）</button><button class="btn ghost" id="spTest">20 词限时测试（全词池）</button></div>'
- +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn ghost" id="spWrong">📕 错词本（'+c.wrong+'）</button><button class="btn ghost" id="spReview">🔁 复习队列（'+c.queued+'，到期 '+c.due+'）</button><button class="btn ghost" id="spRoots">🌱 词根词缀卡</button></div>'
+ +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn ghost" id="spWrong">📕 错词本（'+c.wrong+'）</button><button class="btn ghost" id="spReview">🔁 今日拼写复习（'+srp.done.length+'/'+srp.words.length+'，上限40）</button><button class="btn ghost" id="spRoots">🌱 词根词缀卡</button></div>'
  +(s.tests?'<p class="muted" style="margin-top:10px">已完成测试 '+s.tests+' 次，最好成绩 '+s.best+' / 20</p>':'')
  +'</div><div class="card"><h3>🦉 小鸮拼写法</h3><p class="muted">先看词根词缀拆解再拼：前缀定方向，后缀定词性，词根是意思的心脏。拼错不要紧，错词本会陪你重拼到对为止。</p></div>';
  $("spPractice").onclick=function(){startSpell("practice",10);};
@@ -1568,13 +1588,25 @@ function startSpell(mode,n){
  spellSession={mode:mode,queue:queue,i:0,score:0,answers:[],checked:false,deadline:mode==="test"?Date.now()+10*60*1000:0};
  view="spellquiz";render();window.scrollTo(0,0);
 }
+function spellReviewPlan(){
+ var s=spellState(),t=todayStr(),p=s.dailyReview;
+ if(!p||p.date!==t||!Array.isArray(p.words)){
+  var pool=spellPool(),byWord={};pool.forEach(function(e){byWord[e.word]=e;});
+  var due=Object.keys(s.items).filter(function(w){return s.items[w].queued&&(!s.items[w].next||s.items[w].next<=t)&&byWord[w];});
+  p={date:t,words:shuffle(due).slice(0,DAILY_REVIEW_CAP),done:[]};
+  s.dailyReview=p;save();
+ }
+ if(!Array.isArray(p.done))p.done=[];
+ return p;
+}
 function startSpellReview(){
- var s=spellState(),t=todayStr(),pool=spellPool(),byWord={};pool.forEach(function(e){byWord[e.word]=e;});
- var due=Object.keys(s.items).filter(function(w){return s.items[w].queued&&(!s.items[w].next||s.items[w].next<=t)&&byWord[w];});
- var rest=Object.keys(s.items).filter(function(w){return s.items[w].queued&&due.indexOf(w)<0&&byWord[w];});
- var words=due.concat(rest).slice(0,15);
- if(!words.length){toast("复习队列是空的，先拼一组词吧 🦉");return;}
- spellSession={mode:"review",queue:words.map(function(w){return byWord[w];}),i:0,score:0,answers:[],checked:false,deadline:0};
+ var s=spellState(),pool=spellPool(),byWord={};pool.forEach(function(e){byWord[e.word]=e;});
+ var p=spellReviewPlan();
+ var left=p.words.filter(function(w){return p.done.indexOf(w)<0&&byWord[w];});
+ if(!p.words.length){toast("今天没有到期要重拼的词，安心啦 🦉");return;}
+ if(!left.length){toast("今日拼写复习 "+p.done.length+"/"+p.words.length+" 做完啦，其余到期词之后的复习里慢慢来 🦉");return;}
+ var words=left.slice(0,15);
+ spellSession={mode:"review",queue:words.map(function(w){return byWord[w];}),i:0,score:0,answers:[],checked:false,deadline:0,planBase:p.done.length,planTotal:p.words.length};
  view="spellquiz";render();window.scrollTo(0,0);
 }
 function spellRecord(word,right,queueIt){
@@ -1584,6 +1616,7 @@ function spellRecord(word,right,queueIt){
  else{e.wrong++;e.mastery=Math.max(0,e.mastery-1);e.inWrong=true;e.queued=true;}
  if(queueIt)e.queued=true;
  if(e.queued)e.next=addDays(todayStr(),gaps[Math.min(e.mastery,4)]);
+ var _p=s.dailyReview;if(_p&&_p.date===todayStr()&&_p.words.indexOf(word)>=0&&_p.done.indexOf(word)<0)_p.done.push(word);
  save();
 }
 function renderSpellQuiz(){
